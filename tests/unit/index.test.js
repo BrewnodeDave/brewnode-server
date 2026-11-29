@@ -589,7 +589,7 @@ describe('Index.js - Main Application', () => {
       delete require.cache[require.resolve('../../index.js')];
       require('../../index.js');
 
-      expect(mockSocketIO.Server).toHaveBeenCalledWith(mockServer, {
+      expect(mockSocketIO.Server).toHaveBeenCalledWith({
         cors: {
           origin: "*",
           methods: ["GET", "POST"],
@@ -597,6 +597,7 @@ describe('Index.js - Main Application', () => {
           credentials: true
         }
       });
+      expect(mockSocketioServer.listen).toHaveBeenCalledWith(4000);
     });
 
     test('should setup broker emit function', () => {

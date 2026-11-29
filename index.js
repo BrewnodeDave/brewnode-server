@@ -198,11 +198,7 @@ const httpServer = http.createServer(app).listen(serverPort, async function () {
   }
 });
 
-const serverSocket = socketio(httpServer);
-broker.setEmitFn(serverSocket.emit);
-
-// Initialize socket.io with CORS options
-const io = new socketio.Server(httpServer, {
+const io = new socketio.Server({
   cors: {
       origin: "*", // Allow any origin
       methods: ["GET", "POST"], // Allowed methods
@@ -210,6 +206,8 @@ const io = new socketio.Server(httpServer, {
       credentials: true // Allow credentials
   }
 }).listen(wsPort);
+
+broker.setEmitFn(io.emit);
 
 io.on("connection", (ws) => {
     console.log(`socket ${ws.id} connected`);
