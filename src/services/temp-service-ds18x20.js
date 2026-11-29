@@ -160,13 +160,13 @@ async function getAllTemps(retries = 3, delayMs = 500) {
 
 			if (allValid) {
 				if (attempt > 1) {
-					brewlog.info(`All temperature reads succeeded on attempt ${attempt}`);
+					// brewlog.info(`All temperature reads succeeded on attempt ${attempt}`);
 				}
 				return result;
 			}
 
 		} catch (err) {
-			brewlog.warn(`Temperature read failed (attempt ${attempt}/${retries})`, err.message);
+			// brewlog.warn(`Temperature read failed (attempt ${attempt}/${retries})`, err.message);
 			allValid = false;
 		}
 
