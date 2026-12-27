@@ -32,7 +32,6 @@ cause the system to be highly sensitive to noise.
 const broker = require('../broker.js');
 const therm = require('./temp-service.js');
 const kettleHeater = require('./kettle-heater-service.js');
-const probes = require('../probes.js');
 
 const NanoTimer = require('nanotimer');
 const brewlog = require('../brewstack/common/brewlog.js');
@@ -124,9 +123,7 @@ async function getTempWithRetry(thermName, retries = 3, delayMs = 500) {
 			const temp = await therm.getTemp(thermName);
 
 			if (temp !== false && temp !== null && temp !== undefined && temp !== 85 && temp >= -10 && temp <= 110) {
-				const probe = probes.find(p => p.name === thermName);
-				const compensated = probe ? probe.compensate(temp) : temp;
-				return compensated;
+				return temp;
 			}
 			
 		} catch (err) {

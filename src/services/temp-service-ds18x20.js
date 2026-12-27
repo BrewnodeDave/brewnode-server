@@ -29,6 +29,7 @@ let pollInterval = null;
 let prevSensorValues = [];
 
 let started = false;
+let usingSimulation = false;
 
 // Active fermenter: "UNI" for UniTank or "SS" for SSBrewtech
 let activeFermenter = "UNI";
@@ -60,8 +61,13 @@ function setPollInterval(secs){
  * @returns {boolean} True if temperature is valid
  */
 function isValidTemp(temp) {
-	return temp !== false && temp !== null && temp !== undefined && 
+	return typeof temp === 'number' && Number.isFinite(temp) &&
 	       temp !== 85 && temp >= -10 && temp <= 110;
+}
+
+function calibratedTemp(probe, value) {
+	// The simulation driver already applies the probe transform.
+	return usingSimulation ? value : probe.compensate(value);
 }
 
 function foo(probe){
@@ -146,7 +152,7 @@ async function getAllTemps(retries = 3, delayMs = 500) {
 							allValid = false;
 							brewlog.warn(`Invalid temperature reading for ${probe.name}: ${value}°C (attempt ${attempt}/${retries})`);
 						} else {
-							probe.value = value;
+							probe.value = calibratedTemp(probe, value);
 						}
 
 						result.push({
@@ -183,34 +189,6 @@ async function getAllTemps(retries = 3, delayMs = 500) {
 	});
 
 	return result;
-}
-
-function updateProbeValue(probe, value) {
-	if (!probe.sensorHistory) {
-		probe.sensorHistory = [];
-	}
-
-	//avoid 85.0 which is a fail
-	if (value === 85) return;
-
-	const compensated = probe.compensate(value);
-	
-	// Add the current value to the history
-	probe.sensorHistory.push(compensated);
-
-	// Keep only the last 10 values
-	if (probe.sensorHistory.length > 10) {
-		probe.sensorHistory.shift();
-	}
-
-	// Exclude the highest and lowest values
-	const sortedHistory = [...probe.sensorHistory].sort((a, b) => a - b);
-	const trimmedHistory = sortedHistory.slice(1, -1);
-
-	// Calculate the average of the trimmed history
-	const average = Math.round((trimmedHistory.reduce((sum, val) => sum + val, 0) / trimmedHistory.length) * 10) / 10;
-
-	probe.value = average;
 }
 
 async function pollTemperatures(){
@@ -252,7 +230,8 @@ module.exports = {
 			return;
 		}
 		
-		if (simulationSpeed !== 1){
+		usingSimulation = simulationSpeed !== 1;
+		if (usingSimulation){
 			ds18x20 = require('../sim/ds18x20.js');
 		}else{
 			// @ts-ignore
@@ -313,38 +292,8 @@ module.exports = {
 		}
 	}),	
 	
-	getAmbientTemp: () => {
-		return new Promise((resolve, reject) => {
-			try {
-				const probe = probes.find(p => p.name === "Temp Ambient");
-				ds18x20.get(probe.id, (err, temp) => {
-					if (err){
-						reject(err);
-					}else{
-						resolve(probe.value);
-					}
-				});
-			} catch (err) {
-				reject(err);
-			}
-		});
-	},
-	getFermenterTemp: () => {
-		return new Promise((resolve, reject) => {
-			try {
-				const probe = probes.find(p => p.name === "Temp Fermenter");
-				ds18x20.get(probe.id, (err, temp) => {
-					if (err){
-						reject(err);
-					}else{
-						resolve(probe.value);
-					}
-				});
-			} catch (err) {
-				reject(err);
-			}
-		});
-	},
+	getAmbientTemp: () => module.exports.getTemp("Temp Ambient"),
+	getFermenterTemp: () => module.exports.getTemp("Temp Fermenter"),
 	/**
 	* Stop the temperature service.
 	*/
@@ -381,30 +330,21 @@ module.exports = {
 	* @desc Get temp of a single probe.
 	* @param {string} name - Probe name.
 	*/
-	getTemp(name) {
+	async getTemp(name) {
 		const nameAliases = {
 			'Temp UniTank': 'Temp Fermenter',
 			'Temp SS': 'Temp Ambient',
 		};
 		const resolvedName = nameAliases[name] ?? name;
-		return new Promise((resolve, reject) => {
-			try {
-				const probe = probes.find(p => p.name === resolvedName);
-				ds18x20.get(probe.id, (err, temp) => {
-					if (err){
-						reject(err);
-					}else{
-						if (isValidTemp(temp)) {
-							updateProbeValue(probe, temp);
-						}
-						resolve(probe.value);
-					}
-				});
-			} catch (err) {
-				brewlog.warn('getTemp', `${name}: ${err.message}`);
-				reject(err);
-			}
-		});
+		const probe = probes.find(p => p.name === resolvedName);
+		if (!probe) {
+			throw new Error(`Unknown temperature sensor: ${name}`);
+		}
+		const value = await readSingleTemp(probe);
+		if (value === null) {
+			throw new Error(`Failed to read temperature from ${name}`);
+		}
+		return calibratedTemp(probe, value);
 	},
 
 	/**

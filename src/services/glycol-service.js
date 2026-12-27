@@ -145,21 +145,12 @@ console.log({reached},{chillStep});
 module.exports = {
 	doSteps,
 
-	start: function start(simulationSpeed) {
+	start: async function start(simulationSpeed) {
 		_simulationSpeed = simulationSpeed;
-		return new Promise((resolve, reject) => {
-			therm.getTemp(GLYCOL_TEMPNAME)
-			.then(t => {
-				setGlycolTemp(t);
-				const getFermentTemp = () => therm.getFermenterTemp();
-
-		        glycolTempListener = broker.subscribe(GLYCOL_TEMPNAME, glycolFermentTempChange);
-				
-				
-				therm.getFermenterTemp()
-				.then(resolve);
-			}, reject);
-		});
+		setGlycolTemp(await therm.getTemp(GLYCOL_TEMPNAME));
+		const fermentTemp = await therm.getFermenterTemp();
+		glycolTempListener = broker.subscribe(GLYCOL_TEMPNAME, glycolFermentTempChange);
+		return fermentTemp;
 	},
 
 	stop: function () {
@@ -195,9 +186,16 @@ function doStep(step) {
 		let timeAtTemp, prevTimeAtTemp;
 		const desiredFermentTemp = parseInt(tempC,10);
 
-		const tempAmbient = await therm.getAmbientTemp();
-		const glycolTemp = await therm.getTemp(GLYCOL_TEMPNAME);
-		const fermentTemp = await therm.getFermenterTemp();
+		let tempAmbient, fermentTemp;
+		try {
+			tempAmbient = await therm.getAmbientTemp();
+			await therm.getTemp(GLYCOL_TEMPNAME);
+			fermentTemp = await therm.getFermenterTemp();
+		} catch (err) {
+			pumps.off(pumps.chillPumpName);
+			reject(err);
+			return;
+		}
 		const chillStep = (desiredFermentTemp < tempAmbient); 
 
 		pumpInterval = setInterval(() => {
@@ -216,6 +214,9 @@ function doStep(step) {
 
 					resolve(x);
 				}, msToGo, timeAtTemp, prevTimeAtTemp)
+			}).catch(err => {
+				pumps.off(pumps.chillPumpName);
+				brewlog.error("glycol-service", `Fermenter temperature read failed: ${err.message}`);
 			});
 		}, 60 * 1000 / _simulationSpeed);
 

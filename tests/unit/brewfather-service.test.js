@@ -141,6 +141,19 @@ describe('Brewfather Service', () => {
       // Verify that temp service was called (indicating getFermenterTemp ran)
       expect(tempServiceSpy).toHaveBeenCalled();
     });
+
+    test('logs sensor errors from scheduled readings', async () => {
+      therm.getTemp.mockRejectedValueOnce(new Error('Sensor error'));
+      brewfatherService.start(1);
+
+      await jest.advanceTimersByTimeAsync(60000);
+
+      expect(brewlog.error).toHaveBeenCalledWith(
+        'brewfather-service',
+        'Temperature read failed: Sensor error'
+      );
+      brewfatherService.stop();
+    });
   });
 
   describe('stop', () => {

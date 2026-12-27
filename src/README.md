@@ -77,6 +77,12 @@ module.exports = [
 - Enhanced error handling
 - Improved performance monitoring
 
+Temperature probe compensation is disabled: polled and on-demand readings use
+the unadjusted sensor values. On-demand reads use the current sensor value rather
+than a separately filtered cache, so Brewfather reporting cannot change the
+temperature used by fermentation control. A failed fermenter read stops glycol
+circulation until a subsequent control check succeeds.
+
 ### ⚡ `pwm.js` - Pulse Width Modulation Controller
 **Applications:**
 - Electric heating element control

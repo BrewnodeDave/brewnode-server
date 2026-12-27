@@ -74,7 +74,9 @@ module.exports = {
         }
         
         const intervalMs = intervalMinutes * 60 * 1000;
-        timer = setInterval(() => getFermenterTemp(), intervalMs);
+        timer = setInterval(() => {
+            getFermenterTemp().catch(err => brewlog.error("brewfather-service", `Temperature read failed: ${err.message}`));
+        }, intervalMs);
         return;
     },
     stop: () => {

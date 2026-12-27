@@ -51,17 +51,12 @@ describe('Probes DS18x20 Configuration', () => {
       const result = probe.compensate(20.5);
       expect(typeof result).toBe('number');
       expect(result).not.toBeNaN();
-      expect(result).toBeCloseTo(result, 1); // Should be rounded to 1 decimal
     });
   });
 
-  test('compensate functions should round to 1 decimal place', () => {
+  test('compensation leaves sensor readings unchanged', () => {
     probes.forEach((probe) => {
-      const result = probe.compensate(20.123456);
-      const decimals = result.toString().split('.')[1];
-      if (decimals) {
-        expect(decimals.length).toBeLessThanOrEqual(1);
-      }
+      [20.123456, 0, -10].forEach(value => expect(probe.compensate(value)).toBe(value));
     });
   });
 
