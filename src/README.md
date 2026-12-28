@@ -83,6 +83,13 @@ than a separately filtered cache, so Brewfather reporting cannot change the
 temperature used by fermentation control. A failed fermenter read stops glycol
 circulation until a subsequent control check succeeds.
 
+Fermentation circulation checks temperature once per minute (adjusted for
+simulation speed). Starting circulation requires two consecutive readings at
+least 0.3°C beyond the target; it stops at the existing 0.1°C threshold.
+The glycol heater starts at 0.3°C below its target and stops at the target.
+These deadbands reduce switching without filtering displayed temperatures;
+they cannot prevent overshoot caused by heat already in the system.
+
 ### ⚡ `pwm.js` - Pulse Width Modulation Controller
 **Applications:**
 - Electric heating element control

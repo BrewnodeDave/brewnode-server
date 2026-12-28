@@ -36,7 +36,9 @@ const doSteps = steps => promiseSerial(steps.map(doStep));
 const GLYCOL_TEMPNAME = "Temp Glycol";
 const UNITANK_TEMPNAME = "Temp UniTank";
 
-const FERMENTER_OVERSHOOT = 0.1;//0;//0.1;//0;//0.4;//0.1;//0.3;
+const FERMENTER_OVERSHOOT = 0.1;
+const FERMENTER_START_OFFSET = 0.3;
+const GLYCOL_HEATER_START_OFFSET = 0.3;
 
 let glycolTempListener;
 let glycolInterval = null;
@@ -84,7 +86,7 @@ function timeToText(prefix, secs){
 }
 
 //Circulate until ferment temp is reached
-function pumpOnOff(chillStep, desiredFermentTemp, currentFermentTemp, fermentDone, msToGo2, timeAtTemp, prevTimeAtTemp) {
+function pumpOnOff(chillStep, desiredFermentTemp, currentFermentTemp, control, fermentDone, msToGo2, timeAtTemp, prevTimeAtTemp) {
 
 	console.log("pumpOnOff",{chillStep},{desiredFermentTemp}, {currentFermentTemp}, {msToGo2}, {timeAtTemp}, {prevTimeAtTemp});
 	if (msToGo2 === null) {
@@ -102,6 +104,8 @@ console.log({reached},{chillStep});
 
 	
 	if (reached) {
+		control.running = false;
+		control.previousStartDemand = false;
 		//Reached ferment temp
 		timeAtTemp = process.hrtime();
 	        
@@ -128,15 +132,20 @@ console.log({reached},{chillStep});
 	
 	
 	} else {
-		if (chillStep){
-			if (currentFermentTemp >= getGlycolTemp()){
-				pumps.on(pumps.chillPumpName);
-			}
-		}else{
-			if (currentFermentTemp < getGlycolTemp()){
-				pumps.on(pumps.chillPumpName);
-			}
+		const startDemand = chillStep
+			? currentFermentTemp >= desiredFermentTemp + FERMENTER_START_OFFSET
+			: currentFermentTemp <= desiredFermentTemp - FERMENTER_START_OFFSET;
+		const glycolSuitable = chillStep
+			? currentFermentTemp >= getGlycolTemp()
+			: currentFermentTemp < getGlycolTemp();
+		if ((control.running || (startDemand && control.previousStartDemand)) && glycolSuitable) {
+			pumps.on(pumps.chillPumpName);
+			control.running = true;
+		} else if (control.running && !glycolSuitable) {
+			pumps.off(pumps.chillPumpName);
+			control.running = false;
 		}
+		control.previousStartDemand = startDemand;
 	}
 
 
@@ -197,11 +206,17 @@ function doStep(step) {
 			return;
 		}
 		const chillStep = (desiredFermentTemp < tempAmbient); 
+		const control = {
+			running: false,
+			previousStartDemand: chillStep
+				? fermentTemp >= desiredFermentTemp + FERMENTER_START_OFFSET
+				: fermentTemp <= desiredFermentTemp - FERMENTER_START_OFFSET
+		};
 
 		pumpInterval = setInterval(() => {
 			therm.getFermenterTemp()
 			.then(t => {
-				pumpOnOff(chillStep, desiredFermentTemp, t, (x) => {
+				pumpOnOff(chillStep, desiredFermentTemp, t, control, (x) => {
 					//clearInterval(pumpInterval);
 					brewlog.info("Step Complete");
 					clearInterval(glycolInterval);
@@ -215,6 +230,8 @@ function doStep(step) {
 					resolve(x);
 				}, msToGo, timeAtTemp, prevTimeAtTemp)
 			}).catch(err => {
+				control.running = false;
+				control.previousStartDemand = false;
 				pumps.off(pumps.chillPumpName);
 				brewlog.error("glycol-service", `Fermenter temperature read failed: ${err.message}`);
 			});
@@ -243,9 +260,12 @@ function maintainGlycolTemp(temp) {
 	const targetTemp = Math.round(desiredTemp * 10) / 10;	
     brewlog.info(`maintainGlycolTemp=${desiredTemp}`);
 	
-	return setInterval(() => (getGlycolTemp() >= targetTemp) 
-		? glycolHeater.switchOff() 
-		: (glycolChiller.isOn() ? null : glycolHeater.switchOn())
-	, 60 * 1000 / _simulationSpeed);
+	return setInterval(() => {
+		if (getGlycolTemp() >= targetTemp || glycolChiller.isOn()) {
+			glycolHeater.switchOff();
+		} else if (getGlycolTemp() <= targetTemp - GLYCOL_HEATER_START_OFFSET) {
+			glycolHeater.switchOn();
+		}
+	}, 60 * 1000 / _simulationSpeed);
 }
 
