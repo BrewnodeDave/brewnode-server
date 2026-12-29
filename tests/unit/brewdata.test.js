@@ -1,5 +1,6 @@
 const brewdata = require('../../src/brewstack/common/brewdata.js');
 const fs = require('fs');
+const tempService = require('../../src/services/temp-service.js');
 
 // Mock dependencies
 jest.mock('fs');
@@ -28,6 +29,7 @@ describe('Brewdata Module', () => {
     
     mockFs = require('fs');
     brewfatherService = require('../../src/services/brewfather-service.js');
+    tempService.getTemp.mockResolvedValue(10);
   });
 
   describe('defaultOptions', () => {
@@ -73,15 +75,20 @@ describe('Brewdata Module', () => {
     test('should fetch and process brewfather recipe', async () => {
       const mockRecipe = {
         name: 'Test IPA',
+        fermentables: [
+          { type: 'Grain', amount: 3, unit: 'kg' },
+          { type: 'Grain', amount: 2700, unit: 'g' },
+          { type: 'Sugar', amount: 1, unit: 'kg' }
+        ],
         data: {
-          mashWaterAmount: 30,
+          mashWaterAmount: 35.5,
           strikeTemp: 68,
-          spargeWaterAmount: 20,
-          hltWaterAmount: 25
+          spargeWaterAmount: 0,
+          hltWaterAmount: 0
         },
         mash: {
           steps: [
-            { tempC: 65, mins: 60 },
+            { tempC: 67, mins: 60 },
             { tempC: 72, mins: 15 }
           ]
         },
@@ -97,14 +104,17 @@ describe('Brewdata Module', () => {
       };
 
       brewfatherService.currentRecipe.mockResolvedValue(mockRecipe);
+      tempService.getTemp.mockResolvedValue(5);
 
       const options = await brewdata.getBrewfatherOptions(5);
 
       expect(options).toHaveProperty('brewname', 'Test IPA');
-      expect(options).toHaveProperty('strikeLitres', 30);
-      expect(options).toHaveProperty('strikeTemp', 68);
-      expect(options).toHaveProperty('sparge', true);
-      expect(options).toHaveProperty('spargeLitres', 25);
+      expect(options).toHaveProperty('strikeLitres', 35.5);
+      expect(options.strikeTemp).toBeCloseTo(72.836385);
+      expect(options.mashTempC).toBe(67);
+      expect(tempService.getTemp).toHaveBeenCalledWith('Temp Mash');
+      expect(options).toHaveProperty('sparge', false);
+      expect(options).toHaveProperty('spargeLitres', 0);
       expect(options).toHaveProperty('mashMins', 15); // (60 + 15) / 5 speedup factor = 15
       expect(options).toHaveProperty('boilMins');
       expect(options).toHaveProperty('fermentTempC', 18);
@@ -115,6 +125,7 @@ describe('Brewdata Module', () => {
     test('should handle recipe with no sparge water', async () => {
       const mockRecipe = {
         name: 'BIAB Beer',
+        fermentables: [{ type: 'Grain', amount: 5, unit: 'kg' }],
         data: {
           mashWaterAmount: 35,
           strikeTemp: 70,
@@ -144,6 +155,7 @@ describe('Brewdata Module', () => {
     test('should apply speedup factor to all time values when simulating', async () => {
       const mockRecipe = {
         name: 'Fast Test',
+        fermentables: [{ type: 'Grain', amount: 5, unit: 'kg' }],
         data: {
           mashWaterAmount: 20,
           strikeTemp: 65,
@@ -181,6 +193,7 @@ describe('Brewdata Module', () => {
     test('should map mash steps correctly', async () => {
       const mockRecipe = {
         name: 'Multi Step Mash',
+        fermentables: [{ type: 'Grain', amount: 5, unit: 'kg' }],
         data: {
           mashWaterAmount: 25,
           strikeTemp: 68,
@@ -212,11 +225,13 @@ describe('Brewdata Module', () => {
       expect(options.mashSteps[1]).toEqual({ mins: 45, temp: 68 });
       expect(options.mashSteps[2]).toEqual({ mins: 10, temp: 75 });
       expect(options.mashTempC).toBe(62); // First step temperature
+      expect(options.strikeTemp).toBeCloseTo(68.368546);
     });
 
     test('should handle fermentation steps array', async () => {
       const mockRecipe = {
         name: 'Complex Fermentation',
+        fermentables: [{ type: 'Grain', amount: 5, unit: 'kg' }],
         data: {
           mashWaterAmount: 30,
           strikeTemp: 68,
@@ -257,6 +272,7 @@ describe('Brewdata Module', () => {
     test('should handle async operations', async () => {
       brewfatherService.currentRecipe.mockResolvedValue({
         name: 'Async Test',
+        fermentables: [{ type: 'Grain', amount: 5, unit: 'kg' }],
         data: { mashWaterAmount: 20, strikeTemp: 65, spargeWaterAmount: 0, hltWaterAmount: 0 },
         mash: { steps: [{ tempC: 65, mins: 60 }] },
         boilTime: 60,

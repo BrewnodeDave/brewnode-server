@@ -13,6 +13,17 @@ const brewfather = require('../../services/brewfather-service.js');
 const temp = require('../../services/temp-service.js');
 
 const FLOW_TIMEOUT_SECS = 2;
+// Open-top stainless cylinder estimate; assumes 1 mm walls and excludes fittings.
+const MASH_TUN_DIAMETER_M = 0.5;
+const MASH_TUN_HEIGHT_M = 0.5;
+const MASH_TUN_WALL_THICKNESS_M = 0.001;
+const STAINLESS_STEEL_DENSITY_KG_M3 = 8000;
+const PIPEWORK_MASS_KG = 1;
+const MASH_TUN_MASS_KG = (
+	Math.PI * MASH_TUN_DIAMETER_M * MASH_TUN_HEIGHT_M
+	+ Math.PI * (MASH_TUN_DIAMETER_M / 2) ** 2
+) * MASH_TUN_WALL_THICKNESS_M * STAINLESS_STEEL_DENSITY_KG_M3;
+
 /**
  * Json Brew data
  * @desc JSON representation of a brew
@@ -49,20 +60,20 @@ const strikeVolume = grainMass => grainMass * brewdefs.WATER_TO_GRIST + brewdefs
 * @param {number} gristTemp - Dry grain temperature.
 * @param {number} mashTemp - Desired mash temperature.
 * @param {number} strikeVolume - Volume of water.
-* @param {number} mashVolume - grainMass.
+* @param {number} mashVolume - Grain mass in Kg.
 * @returns {number} strikeTemp
 */
 const strikeTemp = (gristTemp, mashTemp, strikeVolume, mashVolume) => {
-    const grainHeatCapacity = 0.4;
-    const R = (strikeVolume/mashVolume); //weight of water to grist
-	const pipeOutTemp = mashTemp + ((grainHeatCapacity/R) * (mashTemp - gristTemp));
+    const grainHeatCapacityRatio = 0.4;
+    const waterHeatCapacity = 4.186; // kJ/(kg*C)
+	const stainlessSteelHeatCapacity = .502; // kJ/(kg*C)
+	const mashTunTemp = gristTemp;
+    const equipmentMass = MASH_TUN_MASS_KG + PIPEWORK_MASS_KG;
+    const equipmentHeat = (equipmentMass * stainlessSteelHeatCapacity / (waterHeatCapacity * strikeVolume)) * (mashTemp - mashTunTemp);
 
-	const stainlessSteelHeatCapacity = .502;
-	const pipeMass = 1;
-	const pipeTemp = gristTemp;
-	const strike = pipeOutTemp + (pipeMass * stainlessSteelHeatCapacity * (pipeOutTemp - pipeTemp));
-	return strike;
-
+	const R = (strikeVolume/mashVolume); //weight of water to grist
+	const grainHeat = (grainHeatCapacityRatio/R) * (mashTemp - gristTemp);
+    return mashTemp + grainHeat + equipmentHeat;
 }
 
 const BREW_ROOT = "./brews/";
@@ -71,7 +82,7 @@ const BREW_ROOT = "./brews/";
  * @param {string} filename
  * @param {any} speedupFactor
  */
-function readBrewfatherJSONSync(filename, speedupFactor){
+async function readBrewfatherJSON(filename, speedupFactor){
 	const jsonFilename = `${BREW_ROOT + filename}/${filename}.json`;
 	const brewfather = JSON.parse(fs.readFileSync(jsonFilename).toString());
 
@@ -95,7 +106,7 @@ async function getBrewfatherOptions(speedupFactor){
 	console.log("readBrewfatherJSON");
 	const recipe = await brewfather.currentRecipe();
 	const filename = recipe.name;
-	const options = recipe2Options(recipe, filename, speedupFactor);
+	const options = await recipe2Options(recipe, filename, speedupFactor);
 	return options;
 }
 	
@@ -104,14 +115,51 @@ async function getBrewfatherOptions(speedupFactor){
  * @param {any} filename
  * @param {number} speedupFactor
  */
-function recipe2Options(recipe, filename, speedupFactor){
+async function recipe2Options(recipe, filename, speedupFactor){
 	simOptions.speedupFactor = speedupFactor;
+
+	const mashTemp = recipe.mash.steps[0].tempC;
+	const gristTemp = await temp.getTemp("Temp Mash");
+	if (!Number.isFinite(gristTemp) || gristTemp === 85){
+		throw new Error(`Invalid current mash temperature for strike calculation: ${gristTemp}`);
+	}
+
+	if (!Array.isArray(recipe.fermentables)){
+		throw new Error("Brewfather recipe is missing fermentables required for strike calculation");
+	}
+	const grainMass = recipe.fermentables.reduce((total, fermentable) => {
+		if (!fermentable || String(fermentable.type).toLowerCase() !== "grain"){
+			return total;
+		}
+		if (!Number.isFinite(fermentable.amount) || fermentable.amount <= 0){
+			throw new Error(`Invalid grain amount in Brewfather recipe: ${fermentable.amount}`);
+		}
+		const unit = String(fermentable.unit || "kg").toLowerCase();
+		const kgPerUnit = unit === "kg" ? 1
+			: unit === "g" ? 0.001
+			: unit === "lb" ? 0.45359237
+			: unit === "oz" ? 0.028349523125
+			: undefined;
+		if (kgPerUnit === undefined) throw new Error(`Unsupported grain unit in Brewfather recipe: ${unit}`);
+		return total + fermentable.amount * kgPerUnit;
+	}, 0);
+	if (grainMass <= 0){
+		throw new Error("Brewfather recipe contains no grain fermentables for strike calculation");
+	}
+	const strikeWaterVolume = recipe.data.mashWaterAmount;
+	if (!Number.isFinite(strikeWaterVolume) || strikeWaterVolume <= 0){
+		throw new Error(`Invalid mash water amount for strike calculation: ${strikeWaterVolume}`);
+	}
+	if (!Number.isFinite(mashTemp)){
+		throw new Error(`Invalid first mash-step temperature for strike calculation: ${mashTemp}`);
+	}
+	const calculatedStrikeTemp = strikeTemp(gristTemp, mashTemp, strikeWaterVolume, grainMass);
 
 	let options = {
 		filename,
 		brewname: 		recipe.name,
 		strikeLitres:	recipe.data.mashWaterAmount,
-		strikeTemp:		recipe.data.strikeTemp,
+		strikeTemp:		calculatedStrikeTemp,
 		sparge:			recipe.data.spargeWaterAmount > 0,
 		spargeLitres:   recipe.data.hltWaterAmount,
 		spargeTemp: 	recipe.data.strikeTemp,
@@ -144,7 +192,7 @@ function recipe2Options(recipe, filename, speedupFactor){
 		options.mashSteps		= options.mashSteps.map((/** @type {{ mins: number; temp: any; }} */ step) => ({mins:step.mins / simOptions.speedupFactor ,temp:step.temp}));
 	}
 
-	options.mashTempC = recipe.mash.steps[0].tempC;
+	options.mashTempC = mashTemp;
 
 	return options;
 }
