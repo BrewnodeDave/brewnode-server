@@ -37,8 +37,10 @@ const GLYCOL_TEMPNAME = "Temp Glycol";
 const UNITANK_TEMPNAME = "Temp UniTank";
 
 const FERMENTER_OVERSHOOT = 0.1;
-const FERMENTER_START_OFFSET = 0.3;
+const FERMENTER_START_OFFSET = 0.5;
+const FERMENTER_STOP_OFFSET = 0.2;
 const GLYCOL_HEATER_START_OFFSET = 0.3;
+const HEATING_GLYCOL_OFFSET = 5;
 
 let glycolTempListener;
 let glycolInterval = null;
@@ -95,7 +97,7 @@ function pumpOnOff(chillStep, desiredFermentTemp, currentFermentTemp, control, f
 
 	const reached = (chillStep)
 		? currentFermentTemp < (desiredFermentTemp + FERMENTER_OVERSHOOT)
-		: currentFermentTemp >= (desiredFermentTemp - FERMENTER_OVERSHOOT);
+		: currentFermentTemp >= (desiredFermentTemp + FERMENTER_STOP_OFFSET);
 console.log({reached},{chillStep});
 	const secsToGo = Math.trunc(msToGo2 / 1000);
 	const nsToGo = (msToGo2 * 1E6);
@@ -256,7 +258,7 @@ function doStep(step) {
 }
 
 function maintainGlycolTemp(temp) {
-	const desiredTemp = parseInt(temp,10)+10;
+	const desiredTemp = parseInt(temp,10) + HEATING_GLYCOL_OFFSET;
 	const targetTemp = Math.round(desiredTemp * 10) / 10;	
     brewlog.info(`maintainGlycolTemp=${desiredTemp}`);
 	

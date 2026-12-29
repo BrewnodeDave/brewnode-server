@@ -85,10 +85,12 @@ circulation until a subsequent control check succeeds.
 
 Fermentation circulation checks temperature once per minute (adjusted for
 simulation speed). Starting circulation requires two consecutive readings at
-least 0.3°C beyond the target; it stops at the existing 0.1°C threshold.
-The glycol heater starts at 0.3°C below its target and stops at the target.
-These deadbands reduce switching without filtering displayed temperatures;
-they cannot prevent overshoot caused by heat already in the system.
+least 0.5°C beyond the target; heating circulation stops 0.2°C above the target
+and cooling circulation stops 0.1°C above/below the target. For a heating step,
+glycol is maintained 5°C above the fermenter target instead of 10°C, reducing
+the rate of temperature rise and thermal overshoot. The glycol heater starts
+at 0.3°C below its target and stops at the target. These deadbands reduce
+switching without filtering displayed temperatures.
 
 ### ⚡ `pwm.js` - Pulse Width Modulation Controller
 **Applications:**

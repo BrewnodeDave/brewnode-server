@@ -113,9 +113,9 @@ describe('temperature readings', () => {
   });
 
   test.each([
-    ['heating', 5, 24, 12.7, 12.8, 12.9],
-    ['cooling', 20, 4, 13.3, 13.2, 13.0]
-  ])('%s circulation requires sustained demand and stops at the original threshold', async (
+    ['heating', 5, 24, 12.5, 12.8, 13.2],
+    ['cooling', 20, 4, 13.5, 13.2, 12.9]
+  ])('%s circulation requires sustained demand and uses stop hysteresis', async (
     mode, ambient, glycolTemp, startTemp, bandTemp, stopTemp
   ) => {
     mockTemperatures = { ...mockTemperatures, ambient, glycol: glycolTemp, fermenter: 13 };
@@ -150,7 +150,7 @@ describe('temperature readings', () => {
   });
 
   test('glycol heater stays in its current state inside the deadband', async () => {
-    mockTemperatures.glycol = 22.7;
+    mockTemperatures.glycol = 17.7;
     await glycol.start(1);
     glycol.doSteps([JSON.stringify({ stepTemp: 13, stepTime: 1 })]);
     await jest.advanceTimersByTimeAsync(60000);
@@ -159,16 +159,16 @@ describe('temperature readings', () => {
     const updateGlycolTemp = broker.subscribe.mock.calls.find(([name]) => name === 'Temp Glycol')[1];
     glycolHeater.switchOn.mockClear();
     glycolHeater.switchOff.mockClear();
-    updateGlycolTemp(22.8);
+    updateGlycolTemp(17.8);
     await jest.advanceTimersByTimeAsync(60000);
     expect(glycolHeater.switchOn).not.toHaveBeenCalled();
     expect(glycolHeater.switchOff).not.toHaveBeenCalled();
 
-    updateGlycolTemp(23);
+    updateGlycolTemp(18);
     await jest.advanceTimersByTimeAsync(60000);
     expect(glycolHeater.switchOff).toHaveBeenCalled();
     glycolHeater.switchOff.mockClear();
-    updateGlycolTemp(22.8);
+    updateGlycolTemp(17.8);
     await jest.advanceTimersByTimeAsync(60000);
     expect(glycolHeater.switchOn).not.toHaveBeenCalled();
     expect(glycolHeater.switchOff).not.toHaveBeenCalled();
